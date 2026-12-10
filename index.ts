@@ -1,1 +1,1 @@
-export default { async fetch(){ return new Response('Lavazza Analytics 360 API'); } }
+export default {async fetch(){return new Response(JSON.stringify({status:'ok'}));}};

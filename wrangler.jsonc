@@ -1,3 +1,1 @@
-{
-  "name": "lavazza-analytics-360-worker"
-}
+{"name":"lavazza-analytics-360-worker","main":"src/index.ts","compatibility_date":"2026-12-10"}

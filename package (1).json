@@ -1,0 +1,5 @@
+{
+ "name":"lavazza-analytics-360",
+ "private":true,
+ "workspaces":["frontend"]
+}
