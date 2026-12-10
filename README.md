@@ -1,4 +1,10 @@
-# Lavazza Analytics 360 - Client Categories
-Compatible with Lavazza.xlsx (17 columns, including the three customer attributes).
-Cloudflare Pages: Root directory empty, Build command npm run build, Output directory dist.
-Upload the extracted files to the repository root. Do not upload the ZIP itself.
+Lavazza Analytics 360 Glass Edition
+Features:
+- Liquid Glass UI
+- Client Attributes filters
+- Excel Import
+- Customer and Category analysis
+Cloudflare Pages:
+Root directory: empty
+Build: npm run build
+Output: dist

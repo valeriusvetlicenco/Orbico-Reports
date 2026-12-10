@@ -20,16 +20,16 @@ export default function App(){
  const[rows,setRows]=useState(demo),[source,setSource]=useState('Demo data')
  const[tab,setTab]=useState<'summary'|'analysis'|'data'|'docs'>('summary')
  const[picked,setYear]=useState<number|null>(null),[msg,setMsg]=useState('')
- const[months,setMonths]=useState<string[]>([]),[cities,setCities]=useState<string[]>([]),[clients,setClients]=useState<string[]>([]),[codes,setCodes]=useState<string[]>([]),[brands,setBrands]=useState<string[]>([]),[cats,setCats]=useState<string[]>([]),[products,setProducts]=useState<string[]>([]),[attr12,setAttr12]=useState<string[]>([]),[attr2,setAttr2]=useState<string[]>([]),[attr7,setAttr7]=useState<string[]>([])
+ const[months,setMonths]=useState<string[]>([]),[cities,setCities]=useState<string[]>([]),[clients,setClients]=useState<string[]>([]),[codes,setCodes]=useState<string[]>([]),[brands,setBrands]=useState<string[]>([]),[cats,setCats]=useState<string[]>([]),[products,setProducts]=useState<string[]>([])
  const file=useRef<HTMLInputElement>(null)
  useEffect(()=>{load().then(s=>{if(s){setRows(s.rows);setSource(s.source)}}).catch(()=>{})},[])
- const reset=()=>{setYear(null);setMonths([]);setCities([]);setClients([]);setCodes([]);setBrands([]);setCats([]);setProducts([]);setAttr12([]);setAttr2([]);setAttr7([])}
+ const reset=()=>{setYear(null);setMonths([]);setCities([]);setClients([]);setCodes([]);setBrands([]);setCats([]);setProducts([])}
 
- const options=useMemo(()=>({city:uniq(rows.map(r=>r.city)),client:uniq(rows.map(r=>r.customer)),code:uniq(rows.map(r=>r.code)),brand:uniq(rows.map(r=>r.brand)),cat:uniq(rows.map(r=>r.category)),product:uniq(rows.map(r=>r.product)),attr12:uniq(rows.map(r=>r.customerAttr12)),attr2:uniq(rows.map(r=>r.customerAttr2)),attr7:uniq(rows.map(r=>r.customerAttr7))}),[rows])
+ const options=useMemo(()=>({city:uniq(rows.map(r=>r.city)),client:uniq(rows.map(r=>r.customer)),code:uniq(rows.map(r=>r.code)),brand:uniq(rows.map(r=>r.brand)),cat:uniq(rows.map(r=>r.category)),product:uniq(rows.map(r=>r.product))}),[rows])
  const years=[...new Set(rows.map(r=>r.year))].sort((a,b)=>a-b)
  const year=picked??years[years.length-1],prev=year-1
  const has=(list:string[],v:string)=>!list.length||list.includes(v)
- const base=rows.filter(r=>has(cities,r.city)&&has(clients,r.customer)&&has(codes,r.code)&&has(brands,r.brand)&&has(cats,r.category)&&has(products,r.product)&&has(attr12,r.customerAttr12)&&has(attr2,r.customerAttr2)&&has(attr7,r.customerAttr7))
+ const base=rows.filter(r=>has(cities,r.city)&&has(clients,r.customer)&&has(codes,r.code)&&has(brands,r.brand)&&has(cats,r.category)&&has(products,r.product))
  const inMonths=base.filter(r=>has(months,MONTHS[r.month-1]))
  const cur=inMonths.filter(r=>r.year===year)
  // same months in both years, so the comparison is like for like
