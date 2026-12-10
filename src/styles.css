@@ -33,3 +33,4 @@ h2{font-size:17px;font-weight:600}h3{font-size:17px;font-weight:500;margin:18px 
 .stack>span{width:66px}.stack>div{height:34px}
 .pill{grid-template-columns:110px 1fr}
 @media(max-width:700px){.slicer{position:static}.slicer>div{position:static;width:100%}}
+.scroll{overflow-x:auto;max-height:420px;margin-top:12px}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #eee;white-space:nowrap}th{position:sticky;top:0;background:#fff;color:#777;font-weight:500}.card>button{margin-top:10px}
