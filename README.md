@@ -1,4 +1,5 @@
-Deploy in Cloudflare Pages:
-Root directory: lavazza-analytics-360/frontend
+Cloudflare Pages settings:
+Framework: React (Vite)
+Root directory: frontend
 Build command: npm run build
-Output: dist
+Output directory: dist
