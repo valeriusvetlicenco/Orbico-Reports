@@ -1,31 +1,51 @@
 import {useState} from 'react'
 import {MONTHS} from './data'
-export const COLORS=['#6b9ac4','#97d8c4','#f4b942','#c8cacb']
-export const num=(v:number)=>new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:1}).format(v)
+export const PALETTE=['#0a66b7','#30b4f2','#5a2ea6','#8aa4bd','#fb7d7d','#6fc58a','#0aa6c8','#c9d6e3']
+export const num=(v:number)=>new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:Math.abs(v)<1000?0:1}).format(v)
+const nice=(v:number)=>{const e=10**Math.floor(Math.log10(v)),f=v/e;return e*(f<=1?1:f<=2?2:f<=4?4:f<=8?8:10)}
 
-export const Legend=({names}:{names:string[]})=><div className="legend">{names.map((n,i)=><span key={n}><i style={{background:COLORS[i%4]}}/>{n}</span>)}</div>
+export const Legend=({items}:{items:{name:string;color:string}[]})=><div className="legend">{items.map(i=><span key={i.name}><i style={{background:i.color}}/>{i.name}</span>)}</div>
 
-export function Lines({series,format=num}:{series:{name:string;values:(number|null)[]}[];format?:(v:number)=>string}){
+type Serie={name:string;values:(number|null)[];color?:string;right?:boolean;format?:(v:number)=>string}
+export function Lines({series,format=num,height=250}:{series:Serie[];format?:(v:number)=>string;height?:number}){
  const[h,setH]=useState<number|null>(null)
- const max=Math.max(1,...series.flatMap(s=>s.values.map(v=>v??0)))*1.1
- const x=(i:number)=>44+i*32, y=(v:number)=>130-v/max*120
- const path=(v:(number|null)[])=>v.reduce<string>((d,p,i)=>{
-  if(p==null)return d
-  const q=v[i-1]
-  return d+(q==null?`M${x(i)} ${y(p)}`:`C${x(i)-16} ${y(q)} ${x(i)-16} ${y(p)} ${x(i)} ${y(p)}`)
- },'')
+ const W=640,L=52,R=series.some(s=>s.right)?44:12,T=14,B=28,ph=height-T-B
+ const top=(right:boolean)=>nice(Math.max(1,...series.filter(s=>!!s.right===right).flatMap(s=>s.values.map(v=>v??0))))
+ const x=(i:number)=>L+(W-L-R)*i/11,y=(v:number,right:boolean)=>T+ph-v/top(right)*ph
+ const color=(s:Serie,i:number)=>s.color??PALETTE[i%2]
+ const path=(s:Serie)=>s.values.reduce((d,v,i)=>v==null?d:d+(s.values[i-1]==null||i===0?'M':'L')+`${x(i)} ${y(v,!!s.right)} `,'')
+ const hasR=series.some(s=>s.right)
  return <div className="chart" onMouseLeave={()=>setH(null)}>
-  <svg viewBox="0 0 420 155" role="img" aria-label={'Monthly trend: '+series.map(s=>s.name).join(', ')}>
-   {[0,.5,1].map(t=><text key={t} x="0" y={y(max*t/1.1)+4}>{format(max*t/1.1)}</text>)}
-   {series.map((s,i)=><path key={s.name} d={path(s.values)} fill="none" stroke={COLORS[i]} strokeWidth="1.8"/>)}
+  <svg viewBox={`0 0 ${W} ${height}`} role="img" aria-label={'Monthly: '+series.map(s=>s.name).join(', ')}>
+   {[0,.25,.5,.75,1].map(k=><g key={k}><line x1={L} x2={W-R} y1={T+ph*(1-k)} y2={T+ph*(1-k)} className="grid"/>
+    <text x={L-8} y={T+ph*(1-k)+4} textAnchor="end">{format(top(false)*k)}</text>
+    {hasR&&<text x={W-R+8} y={T+ph*(1-k)+4}>{num(top(true)*k)}</text>}</g>)}
    {MONTHS.map((m,i)=><g key={m} onMouseEnter={()=>setH(i)} onClick={()=>setH(i)}>
-    <rect x={x(i)-16} y="0" width="32" height="155" fill="transparent"/>
-    {h===i&&series.map((s,k)=>s.values[i]!=null&&<circle key={k} cx={x(i)} cy={y(s.values[i]!)} r="3.5" fill={COLORS[k]}/>)}
-    <text x={x(i)} y="150" textAnchor="middle">{m}</text></g>)}
+    <line x1={x(i)} x2={x(i)} y1={T} y2={T+ph} className="grid"/>
+    <text x={x(i)} y={height-8} textAnchor="middle">{m}</text>
+    <rect x={x(i)-(W-L-R)/22} y={T} width={(W-L-R)/11} height={ph} fill="transparent"/></g>)}
+   {series.map((s,i)=><path key={s.name} d={path(s)} fill="none" stroke={color(s,i)} strokeWidth="3" strokeLinejoin="round"/>)}
+   {h!=null&&series.map((s,i)=>s.values[h]!=null&&<circle key={s.name} cx={x(h)} cy={y(s.values[h]!,!!s.right)} r="5" fill="#fff" stroke={color(s,i)} strokeWidth="3"/>)}
   </svg>
-  {h!=null&&<div className="tip" style={h<6?{right:0}:{left:40}}><b>{MONTHS[h]}</b>{series.map((s,i)=><div key={s.name}><span style={{borderColor:COLORS[i]}}>{s.name}</span>{s.values[h]==null?'–':format(s.values[h]!)}</div>)}</div>}
-  <Legend names={series.map(s=>s.name)}/>
+  {h!=null&&<div className="tip" style={h<6?{right:12}:{left:60}}><b>{MONTHS[h]}</b>{series.map((s,i)=><div key={s.name}><span style={{borderColor:color(s,i)}}>{s.name}</span>{s.values[h]==null?'–':(s.format??format)(s.values[h]!)}</div>)}</div>}
  </div>
+}
+
+export function Donut({data}:{data:{name:string;value:number}[]}){
+ const total=data.reduce((a,b)=>a+Math.max(0,b.value),0)
+ if(!total)return <p>No data for this selection.</p>
+ const R=70,C=2*Math.PI*R,cx=200,cy=150
+ let at=0
+ return <svg viewBox="0 0 400 300" role="img" aria-label="Share of net sales">
+  {data.map((d,i)=>{
+   const f=Math.max(0,d.value)/total,a=(at+f/2)*2*Math.PI-Math.PI/2,start=at;at+=f
+   const cos=Math.cos(a),sin=Math.sin(a),right=cos>=0,name=d.name.length>12?d.name.slice(0,11)+'…':d.name
+   return <g key={d.name}>
+    <circle cx={cx} cy={cy} r={R} fill="none" stroke={PALETTE[i%8]} strokeWidth="36" strokeDasharray={`${f*C} ${C}`} strokeDashoffset={-start*C} transform={`rotate(-90 ${cx} ${cy})`}><title>{d.name}: {(f*100).toFixed(1)}%</title></circle>
+    {f>.05&&<><polyline fill="none" stroke="#9aa7b5" points={`${cx+cos*(R+20)},${cy+sin*(R+20)} ${cx+cos*(R+32)},${cy+sin*(R+32)} ${cx+cos*(R+40)+(right?6:-6)},${cy+sin*(R+32)}`}/>
+    <text x={cx+cos*(R+40)+(right?10:-10)} y={cy+sin*(R+32)-2} textAnchor={right?'start':'end'}>{name}<tspan x={cx+cos*(R+40)+(right?10:-10)} dy="15">{(f*100).toFixed(2)}%</tspan></text></>}
+   </g>})}
+ </svg>
 }
 
 export function YearBars({items,colors,format}:{items:{year:number;value:number|null}[];colors:string[];format:(v:number)=>string}){

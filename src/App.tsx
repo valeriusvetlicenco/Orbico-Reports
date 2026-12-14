@@ -1,139 +1,106 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
 import readXlsx from 'read-excel-file/browser'
 import {COLS,MONTHS,Row,demo,parse,load,save,clear} from './data'
-import {COLORS,Legend,Lines,YearBars,num} from './charts'
+import {Donut,Legend,Lines,PALETTE,num} from './charts'
 import Slicer from './Slicer'
 import Analysis from './Analysis'
-
-const sum=(r:Row[],k:'qty'|'sales'|'gross'|'cogs'|'kg'|'caps')=>r.reduce((a,b)=>a+b[k],0)
-// a point is covered when its net quantity in the period is above zero
-const points=(r:Row[])=>{const m=new Map<string,number>();r.forEach(x=>m.set(x.code,(m.get(x.code)??0)+x.qty));return new Set([...m].filter(e=>e[1]>0).map(e=>e[0]))}
-const eur=(v:number)=>(v<0?'-€':'€')+num(Math.abs(v))
-const growth=(c:number,p:number)=>p>0?(c/p-1)*100:null
-const pct=(g:number|null)=>g==null?'–':`${g>0?'+':''}${g.toFixed(1)}%`
-const Badge=({g}:{g:number|null})=>g==null?null:<span className={g<0?'badge down':'badge'}>{pct(g)} {g<0?'↓':'↑'}</span>
-const Card=({title,sub,className='',children}:{title:string;sub?:string;className?:string;children:React.ReactNode})=>
- <section className={'card '+className}><h2>{title}</h2>{sub&&<p>{sub}</p>}{children}</section>
-const uniq=(a:string[])=>[...new Set(a)].sort()
+import Coverage from './Coverage'
+import {Card,eur,growth,pct,points,sum,uniq} from './util'
 
 export default function App(){
  const[rows,setRows]=useState(demo),[source,setSource]=useState('Demo data')
- const[tab,setTab]=useState<'summary'|'analysis'|'data'|'docs'>('summary')
+ const[tab,setTab]=useState<'overview'|'coverage'|'analysis'|'docs'|'data'>('overview')
  const[picked,setYear]=useState<number|null>(null),[msg,setMsg]=useState('')
- const[months,setMonths]=useState<string[]>([]),[cities,setCities]=useState<string[]>([]),[clients,setClients]=useState<string[]>([]),[codes,setCodes]=useState<string[]>([]),[brands,setBrands]=useState<string[]>([]),[cats,setCats]=useState<string[]>([]),[products,setProducts]=useState<string[]>([])
+ const[from,setFrom]=useState(0),[to,setTo]=useState(11)
+ const[f,setF]=useState<Record<string,string[]>>({})
  const file=useRef<HTMLInputElement>(null)
  useEffect(()=>{load().then(s=>{if(s){setRows(s.rows);setSource(s.source)}}).catch(()=>{})},[])
- const reset=()=>{setYear(null);setMonths([]);setCities([]);setClients([]);setCodes([]);setBrands([]);setCats([]);setProducts([])}
+ const reset=()=>{setYear(null);setFrom(0);setTo(11);setF({})}
+ const set=(k:string)=>(v:string[])=>setF(o=>({...o,[k]:v}))
 
- const options=useMemo(()=>({city:uniq(rows.map(r=>r.city)),client:uniq(rows.map(r=>r.customer)),code:uniq(rows.map(r=>r.code)),brand:uniq(rows.map(r=>r.brand)),cat:uniq(rows.map(r=>r.category)),product:uniq(rows.map(r=>r.product))}),[rows])
- const years=[...new Set(rows.map(r=>r.year))].sort((a,b)=>a-b)
- const year=picked??years[years.length-1],prev=year-1
- const has=(list:string[],v:string)=>!list.length||list.includes(v)
- const base=rows.filter(r=>has(cities,r.city)&&has(clients,r.customer)&&has(codes,r.code)&&has(brands,r.brand)&&has(cats,r.category)&&has(products,r.product))
- const inMonths=base.filter(r=>has(months,MONTHS[r.month-1]))
- const cur=inMonths.filter(r=>r.year===year)
+ const FIELDS:[string,keyof Row][]=[['Brand','brand'],['Category','category'],['Channel','channel'],['Customer type','ctype'],['Tier','tier'],['City','city'],['Customer','customer'],['Product','product'],['Sell-to point','code']]
+ const options=useMemo(()=>Object.fromEntries(FIELDS.map(([l,k])=>[l,uniq(rows.map(r=>String(r[k])))])),[rows])
+ const years=useMemo(()=>[...new Set(rows.map(r=>r.year))].sort((a,b)=>a-b),[rows])
+ const year=picked&&years.includes(picked)?picked:years[years.length-1],prev=year-1
+ const base=useMemo(()=>rows.filter(r=>FIELDS.every(([l,k])=>!f[l]?.length||f[l].includes(String(r[k])))),[rows,f])
+ const inRange=useMemo(()=>base.filter(r=>r.month-1>=from&&r.month-1<=to),[base,from,to])
+ const cur=useMemo(()=>inRange.filter(r=>r.year===year),[inRange,year])
  // same months in both years, so the comparison is like for like
- const available=new Set(rows.filter(r=>r.year===year).map(r=>r.month))
- const old=inMonths.filter(r=>r.year===prev&&available.has(r.month))
+ const old=useMemo(()=>{const have=new Set(rows.filter(r=>r.year===year).map(r=>r.month));return inRange.filter(r=>r.year===prev&&have.has(r.month))},[inRange,rows,year,prev])
 
+ const brands=uniq(rows.map(r=>r.brand)),brand=(f['Brand']?.length?f['Brand']:brands).length===1?(f['Brand']?.length?f['Brand']:brands)[0]:'All brands'
  const now=points(cur),before=points(old),universe=points(base).size
- const kept=[...now].filter(c=>before.has(c)).length,added=now.size-kept,lost=before.size-kept
- const S=sum(cur,'sales'),PS=sum(old,'sales'),Q=sum(cur,'qty'),PQ=sum(old,'qty')
- const monthly=(r:Row[],y:number,f:(m:Row[])=>number)=>MONTHS.map((name,i)=>{if(!has(months,name))return null;const m=r.filter(x=>x.year===y&&x.month===i+1);return m.length?f(m):null})
- const compare=(f:(m:Row[])=>number)=>[prev,year].map(y=>({name:String(y),values:monthly(base,y,f)}))
-
- const group=(key:'customer'|'city')=>{
-  const m=new Map<string,[Row[],Row[]]>()
-  cur.forEach(r=>{if(!m.has(r[key]))m.set(r[key],[[],[]]);m.get(r[key])![0].push(r)})
-  old.forEach(r=>{if(!m.has(r[key]))m.set(r[key],[[],[]]);m.get(r[key])![1].push(r)})
-  return[...m].map(([name,[c,p]])=>({name,rows:c,sales:sum(c,'sales'),psales:sum(p,'sales'),pts:points(c).size,ppts:points(p).size}))
+ const S=sum(cur,'sales'),PS=sum(old,'sales'),G=sum(cur,'gross'),KG=sum(cur,'kg')
+ const monthly=(r:Row[],y:number,fn:(m:Row[])=>number)=>MONTHS.map((_,i)=>{const m=r.filter(x=>x.year===y&&x.month===i+1);return m.length?fn(m):null})
+ const share=(key:keyof Row)=>{
+  const m=new Map<string,number>();cur.forEach(r=>m.set(String(r[key]),(m.get(String(r[key]))??0)+r.sales))
+  const all=[...m].map(([name,value])=>({name,value})).filter(d=>d.value>0).sort((a,b)=>b.value-a.value)
+  const rest=all.slice(7).reduce((a,b)=>a+b.value,0)
+  return rest>0?[...all.slice(0,7),{name:'Other',value:rest}]:all
  }
- const customers=group('customer').sort((a,b)=>b.sales-a.sales),top=customers.slice(0,3)
- const drops=customers.filter(c=>c.psales>0).sort((a,b)=>(a.sales-a.psales)-(b.sales-b.psales)).slice(0,5)
- const towns=group('city').sort((a,b)=>b.pts-a.pts).slice(0,10)
- const maxPts=Math.max(1,...towns.flatMap(t=>[t.pts,t.ppts]))
- const ratio=(a:number,b:number)=>b>0?a/b:null
+ const tiles:[string,string,string][]=[
+  ['Net sales',eur(S),old.length?'PY '+eur(PS):''],['Growth vs PY',pct(growth(S,PS)),''],['Margin',S?((1-sum(cur,'cogs')/S)*100).toFixed(2)+'%':'–',''],['Discount',G?((1-S/G)*100).toFixed(2)+'%':'–',''],
+  ['Active points',num(now.size),old.length?'PY '+num(before.size):''],['Coverage',universe?(now.size/universe*100).toFixed(1)+'%':'–',`of ${num(universe)} points`],['Volume (KG)',KG?num(KG):'–',old.length&&sum(old,'kg')?'PY '+num(sum(old,'kg')):''],['Sales per point',now.size?eur(S/now.size):'–','']]
 
- async function upload(f?:File){
-  if(!f)return
+ async function upload(file?:File){
+  if(!file)return
   setMsg('Reading file…')
   try{
-   const result:any=await readXlsx(f)
+   const result:any=await readXlsx(file)
    const data=parse(result[0]?.data??result)
-   setRows(data);setSource(f.name);reset();setMsg('');setTab('summary')
-   save({rows:data,source:f.name}).catch(()=>setMsg('The data could not be saved in this browser.'))
+   setRows(data);setSource(file.name);reset();setMsg('');setTab('overview')
+   save({rows:data,source:file.name}).catch(()=>setMsg('The data could not be saved in this browser.'))
   }catch(e){setMsg((e as Error).message)}
  }
 
  return <div className="app">
   <header>
-   <div className="brand">LAVAZZA<small>Analytics 360</small></div>
-   <nav>{([['summary','Home'],['analysis','Analysis'],['data','Data Center'],['docs','Docs']] as const).map(([id,l])=><button key={id} className={tab===id?'on':''} onClick={()=>setTab(id)}>{l}</button>)}</nav>
-   <label>Year <select value={year} onChange={e=>setYear(+e.target.value)}>{years.map(y=><option key={y}>{y}</option>)}</select></label>
+   <div className="title"><div className="logo">{brand[0]}</div><div><h1>{brand.toLowerCase()} dashboard</h1><small>ANALYTICS 360</small></div></div>
+   <nav>{([['overview','Overview'],['coverage','Coverage'],['analysis','Analysis'],['docs','Docs']] as const).map(([id,l])=><button key={id} className={tab===id?'on':''} onClick={()=>setTab(id)}>{l}</button>)}
+    <button className="cta" onClick={()=>setTab('data')}>Upload data</button></nav>
   </header>
-  <div className="slicers">
-   <Slicer label="Category" options={options.cat} value={cats} onChange={setCats}/>
-   <Slicer label="Product" options={options.product} value={products} onChange={setProducts}/>
-   <Slicer label="Month" options={MONTHS} value={months} onChange={setMonths}/>
-   <Slicer label="City" options={options.city} value={cities} onChange={setCities}/>
-   <Slicer label="Customer" options={options.client} value={clients} onChange={setClients}/>
-   <Slicer label="Sell-to point" options={options.code} value={codes} onChange={setCodes}/>
-   <Slicer label="Brand" options={options.brand} value={brands} onChange={setBrands}/>
-   <button onClick={reset}>Clear filters</button><span>Source: {source}</span>
-  </div>
 
-  {tab==='summary'&&<main>
-   <Card title="Net sales trend" className="third">
-    <div className="stats"><div className="box"><b>{eur(S)}</b><Badge g={growth(S,PS)}/><small>{year}</small></div><div className="box"><b>{old.length?eur(PS):'–'}</b><small>{prev}</small></div></div>
-    <Lines format={eur} series={compare(m=>sum(m,'sales'))}/>
-   </Card>
-   <Card title="Coverage" sub="Active sell-to points" className="third">
-    <div className="stats"><div className="box"><b>{num(now.size)}</b><Badge g={growth(now.size,before.size)}/><small>{year}</small></div><div className="box"><b>{universe?(now.size/universe*100).toFixed(1)+'%':'–'}</b><small>of {universe} points in file</small></div></div>
-    <h3>Point changes vs {prev}</h3>
-    {([['Retained',kept],['New',added],['Lost',lost]] as const).map(([n,v],i)=><div className="stack" key={n}><span>{n}</span><div style={{width:`${v/Math.max(1,kept,added,lost)*70}%`,background:COLORS[i]}}/><b>{v}</b></div>)}
-   </Card>
-   <Card title="Customer insights" sub="Top 3 by net sales, growth vs PY" className="third">
-    <div className="stats">{top.map(c=><div className="chip" key={c.name}><b>{pct(growth(c.sales,c.psales))}</b><small>{c.name}</small></div>)}</div>
-    <Lines format={eur} series={top.map(c=>({name:c.name,values:monthly(c.rows,year,m=>sum(m,'sales'))}))}/>
-   </Card>
-   <Card title="Coverage by city" sub="Top 10, active points and change vs PY" className="wide">
-    {towns.map(t=><div className="pill" key={t.name}><span>{t.name}</span><div title={`${year}: ${t.pts}, ${prev}: ${t.ppts}`}><i style={{width:`${t.ppts/maxPts*100}%`}}/><i style={{width:`${t.pts/maxPts*100}%`}}/><em>{t.pts} ({pct(growth(t.pts,t.ppts))})</em></div></div>)}
-    <div className="legend"><span><i style={{background:'#e4e4e4'}}/>{prev}</span><span><i style={{background:COLORS[2]}}/>{year}</span></div>
-   </Card>
-   <Card title="Monthly coverage" sub="Active points per month" className="wide">
-    <Lines series={compare(m=>points(m).size)}/>
-    <h3>Biggest sales drops vs PY</h3>
-    {drops.filter(c=>c.sales<c.psales).map(c=><div className="row" key={c.name}>{c.name}<b>{eur(c.sales-c.psales)}</b></div>)}
-   </Card>
-   <Card title="STT KG" sub="Beans and ground coffee" className="third">
-    <YearBars format={num} colors={['#4059ad','#7d2953']} items={[{year,value:sum(cur,'kg')},{year:prev,value:old.length?sum(old,'kg'):null}]}/>
-   </Card>
-   <Card title="CAPS NCC" sub="Capsules sold" className="third">
-    <YearBars format={num} colors={['#f4b942','#7d2953']} items={[{year,value:sum(cur,'caps')},{year:prev,value:old.length?sum(old,'caps'):null}]}/>
-   </Card>
-   <Card title="Gross margin" sub="Net sales minus COGS" className="third">
-    <YearBars format={eur} colors={['#4be495','#7d2953']} items={[{year,value:S-sum(cur,'cogs')},{year:prev,value:old.length?PS-sum(old,'cogs'):null}]}/>
-   </Card>
-   <Card title="Margin %" sub="Share of net sales" className="third">
-    <YearBars format={v=>v.toFixed(1)+'%'} colors={['#6b9ac4','#7d2953']} items={[{year,value:S?(1-sum(cur,'cogs')/S)*100:null},{year:prev,value:old.length?PS?(1-sum(old,'cogs')/PS)*100:0:null}]}/>
-   </Card>
-   <Card title="Discount %" sub="Gross to net sales difference" className="third">
-    <YearBars format={v=>v.toFixed(1)+'%'} colors={['#ffb272','#7d2953']} items={[{year,value:sum(cur,'gross')?(1-S/sum(cur,'gross'))*100:null},{year:prev,value:old.length?sum(old,'gross')?(1-PS/sum(old,'gross'))*100:0:null}]}/>
-   </Card>
-   <Card title="Sales per point" sub="Net sales per active point" className="third">
-    <YearBars format={eur} colors={['#6b9ac4','#7d2953']} items={[{year,value:ratio(S,now.size)},{year:prev,value:ratio(PS,before.size)}]}/>
-   </Card>
-  </main>}
+  {tab==='overview'&&<div className="layout">
+   <div className="left">
+    <div className="tiles">{tiles.map(([l,v,s],i)=><div key={l} className={'tile t'+i%4}><span>{l}</span><b>{v}</b><small>{s}</small></div>)}</div>
+    <Card title="Net sales and active points" right={<Legend items={[{name:'Net sales',color:PALETTE[0]},{name:'Active points',color:PALETTE[1]}]}/>}>
+     <Lines format={eur} series={[{name:'Net sales',values:monthly(cur,year,m=>sum(m,'sales')),color:PALETTE[0]},{name:'Active points',values:monthly(cur,year,m=>points(m).size),color:PALETTE[1],right:true,format:v=>Math.round(v).toLocaleString('en')}]}/>
+    </Card>
+    <Card title="Net sales vs previous year" right={<Legend items={[{name:String(year),color:PALETTE[0]},{name:String(prev),color:PALETTE[1]}]}/>}>
+     <Lines format={eur} series={[{name:String(year),values:monthly(cur,year,m=>sum(m,'sales')),color:PALETTE[0]},{name:String(prev),values:monthly(inRange,prev,m=>sum(m,'sales')),color:PALETTE[1]}]}/>
+    </Card>
+   </div>
+   <div className="mid">
+    <Card title="Sales by category"><Donut data={share('category')}/></Card>
+    <Card title="Sales by channel"><Donut data={share('channel')}/></Card>
+   </div>
+   <div className="right">
+    <Card title="Report period">
+     <div className="period"><select aria-label="Year" value={year} onChange={e=>setYear(+e.target.value)}>{years.map(y=><option key={y}>{y}</option>)}</select>
+      <select aria-label="From month" value={from} onChange={e=>{const v=+e.target.value;setFrom(v);if(v>to)setTo(v)}}>{MONTHS.map((m,i)=><option key={m} value={i}>{m}</option>)}</select>
+      <select aria-label="To month" value={to} onChange={e=>{const v=+e.target.value;setTo(v);if(v<from)setFrom(v)}}>{MONTHS.map((m,i)=><option key={m} value={i}>{m}</option>)}</select></div>
+     {FIELDS.map(([l])=><Slicer key={l} label={l} options={options[l]} value={f[l]??[]} onChange={set(l)}/>)}
+     <button className="link" onClick={reset}>Clear filters</button>
+    </Card>
+   </div>
+  </div>}
 
+  {tab==='coverage'&&<Coverage cur={cur} old={old} base={base} inRange={inRange} year={year}/>}
   {tab==='analysis'&&<Analysis cur={cur} old={old} year={year}/>}
 
-  {tab==='data'&&<main><Card title="Data Center" sub="Upload an .xlsx file. The first sheet is read. The data is saved only in this browser." className="full">
+  {tab==='data'&&<main><Card title="Data Center" sub="Upload an .xlsx file for any brand. The first sheet is read and the dashboard rebuilds itself. The data is saved only in this browser.">
    <input ref={file} type="file" accept=".xlsx" hidden onChange={e=>{upload(e.target.files?.[0]);e.target.value=''}}/>
    <div className="actions"><button className="primary" onClick={()=>file.current?.click()}>Upload Excel</button><a href="/template.xlsx" download>Download template</a><button onClick={()=>{clear().catch(()=>{});setRows(demo);setSource('Demo data');reset();setMsg('')}}>Remove my data</button></div>
-   {msg&&<p role="status">{msg}</p>}<p>{rows.length} rows loaded from {source}.</p>
+   {msg&&<p role="status">{msg}</p>}<p>{rows.length.toLocaleString('en')} rows loaded from {source}.</p>
   </Card></main>}
-  {tab==='docs'&&<main><Card title="Definitions" className="full">
-   <p>KG: weight in the product name, for beans and ground. CAPS NCC: packs times capsules per pack. Margin: Net Sales minus Sales DWH COGS Actual. Discount: 1 minus Net Sales divided by Gross Sales.</p><p>Required columns: {COLS.join(', ')}.</p><p>Active point: a Sell To Code with net quantity above zero in the selected period.</p><p>Coverage %: active points divided by all points with sales anywhere in the file, within the City, Customer, Point and Brand filters.</p><p>New and Lost compare the selected months with the same months of the previous year. City is the part of the address before the first comma.</p>
+  {tab==='docs'&&<main><Card title="Definitions">
+   <p>Any brand: upload a file with the same columns and the title, categories, channels and filters follow the data. Required columns: {COLS.join(', ')}.</p>
+   <p>Optional customer columns: Sell To Additional Attribute 12 (Channel), 2 (Customer type) and 7 (Tier).</p>
+   <p>Volume (KG): weight in the product name times quantity, for example 165G or 4X250G. Capsules: the number before CAPS or CAPSULE in the product name.</p>
+   <p>Margin: Net Sales minus Sales DWH COGS Actual. Discount: 1 minus Net Sales divided by Gross Sales.</p>
+   <p>Active point: a Sell To Code with net quantity above zero in the selected period. Coverage: active points divided by all points with sales in the file, within the filters.</p>
+   <p>Previous year uses the same months as the selected year. City is the first part of the address.</p>
   </Card></main>}
+  <footer>Your data stays in this browser. Nothing is sent to a server. Source: {source}</footer>
  </div>
 }
